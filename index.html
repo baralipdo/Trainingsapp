@@ -82,7 +82,8 @@ main{padding:20px 0 110px}
 .empty h2{font-size:40px;margin-bottom:8px}.empty p{color:var(--mut);margin:0 auto 20px;max-width:40ch}
 .empty .primary{min-height:56px;font-size:20px;padding:0 30px}
 .pause{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:14px;color:var(--mut);margin-top:8px}
-.pause button{min-height:36px;font-size:14px;border-radius:99px}.pause button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pause button{min-height:36px;font-size:14px;border-radius:99px}.bgs{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;margin-top:6px;cursor:pointer}.bgs input{width:22px;height:22px;accent-color:var(--red)}
+.pause button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .note{font-size:13px;color:var(--mut);margin-top:14px}
 .plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:6px 0 12px}
 .plans button{display:grid;gap:2px;padding:16px 8px;min-height:120px;background:var(--card);border:2px solid var(--line);border-top:8px solid var(--red);border-radius:14px}
@@ -206,6 +207,8 @@ function rTrain(){
   <datalist id="exlist">${allNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
   <div class="chips">${allNames().filter(n=>!inW.has(key(n))&&(!w.plan||INFO[key(n)]?.plan===w.plan||!INFO[key(n)])).slice(0,10).map(n=>`<button data-a="quick" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>
   <div class="pause">Pause nach jedem Satz: ${[[60,'60 s'],[90,'90 s'],[120,'2 min'],[180,'3 min']].map(([s,l])=>`<button data-a="tm" data-s="${s}" aria-pressed="${s===pauseSec}">${l}</button>`).join('')}</div>
+  <label class="bgs"><input type="checkbox" id="bgsound" ${bgSound?'checked':''}> Pips auch hören, wenn eine andere App offen ist</label>
+  <p class="note" style="margin-top:2px">Spielt während der Pause eine stille Tondatei ab. Laufende Musik kann dadurch pausiert werden.</p>
   <button class="finish primary" data-a="finish">Training abschließen</button>
   <p class="note">Beim Abschließen werden nicht abgehakte Sätze verworfen. ${esc(store?store.name:'')}.</p>`;
 }
@@ -261,11 +264,33 @@ function drawChart(p,bw){chartData=[p,bw];const s=$('#cv');if(!s)return;if(chart
   s.innerHTML=g+(bw?'':line(B,'var(--blue)',1))+line(A,'var(--red)')+xl}
 
 /* ---------- Pausentimer ---------- */
-let tEnd=0,tInt=null,pauseSec=90;try{pauseSec=+localStorage.getItem('gymlog.pause')||90}catch(e){}
+let tEnd=0,tInt=null,pauseSec=90,bgSound=false;try{pauseSec=+localStorage.getItem('gymlog.pause')||90;bgSound=localStorage.getItem('gymlog.bgsound')==='1'}catch(e){}
+/* Pips: Vordergrund über Web Audio, Hintergrund über eine Audiodatei (Stille + Pips am Ende),
+   die beim Abhaken startet – Mediendateien laufen auch weiter, wenn eine andere App offen ist. */
+let ac=null;
+function unlockAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){}}
+function pips(){try{unlockAudio();if(!ac)return;const t0=ac.currentTime+.05;
+  for(let k=0;k<3;k++){const o=ac.createOscillator(),g=ac.createGain(),t=t0+k*.35,l=k===2?.45:.18;o.frequency.value=k===2?1320:880;o.type='square';
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.25,t+.01);g.gain.setValueAtTime(.25,t+l-.03);g.gain.linearRampToValueAtTime(0,t+l);
+    o.connect(g).connect(ac.destination);o.start(t);o.stop(t+l+.02)}}catch(e){}}
+const wavCache={};
+function wav(sec){if(wavCache[sec])return wavCache[sec];const sr=8000,tail=1.6,n=Math.round((sec+tail)*sr),buf=new ArrayBuffer(44+n),d=new DataView(buf);
+  const s=(o,t)=>{for(let k=0;k<t.length;k++)d.setUint8(o+k,t.charCodeAt(k))};
+  s(0,'RIFF');d.setUint32(4,36+n,true);s(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);
+  d.setUint32(24,sr,true);d.setUint32(28,sr,true);d.setUint16(32,1,true);d.setUint16(34,8,true);s(36,'data');d.setUint32(40,n,true);
+  const a=new Uint8Array(buf,44);a.fill(128);
+  for(let k=0;k<3;k++){const st=Math.round((sec+k*.35)*sr),len=Math.round((k===2?.45:.18)*sr),f=k===2?1320:880;
+    for(let q=0;q<len&&st+q<n;q++)a[st+q]=128+(Math.sin(2*Math.PI*f*q/sr)>0?70:-70)}
+  return wavCache[sec]=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}))}
+const bgAudio=new Audio();bgAudio.preload='auto';
+function stopBg(){try{bgAudio.pause()}catch(e){}}
 function tick(){const left=Math.max(0,Math.round((tEnd-Date.now())/1000));$('#tleft').textContent=Math.floor(left/60)+':'+pad(left%60);
-  if(!left){$('#timer').classList.add('done');clearInterval(tInt);tInt=null;try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}}}
-function startTimer(sec){tEnd=Date.now()+sec*1000;$('#timer').hidden=false;$('#timer').classList.remove('done');clearInterval(tInt);tInt=setInterval(tick,250);tick()}
-$('#tstop').addEventListener('click',()=>{clearInterval(tInt);tInt=null;$('#timer').hidden=true});
+  if(!left){$('#timer').classList.add('done');clearInterval(tInt);tInt=null;
+    if(!bgSound||bgAudio.paused)pips();try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}}}
+function startTimer(sec){unlockAudio();tEnd=Date.now()+sec*1000;$('#timer').hidden=false;$('#timer').classList.remove('done');clearInterval(tInt);tInt=setInterval(tick,250);tick();
+  if(bgSound){try{bgAudio.src=wav(sec);bgAudio.currentTime=0;const pr=bgAudio.play();pr&&pr.catch(()=>{});
+    if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:'Satzpause',artist:'Trainingslog'})}catch(e){}}}
+$('#tstop').addEventListener('click',()=>{clearInterval(tInt);tInt=null;stopBg();$('#timer').hidden=true});
 
 /* ---------- Ereignisse ---------- */
 function render(){pendingDel=null;for(const t of ['train','hist','prog'])$('#v-'+t).hidden=t!==tab;
@@ -290,6 +315,7 @@ main.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)ret
   else if(a==='del'){const id=b.dataset.id;if(pendingDel===id){W=W.filter(x=>x.id!==id);if(cur===id)cur=null;save({id});pendingDel=null;rHist()}else{pendingDel=id;rHist()}}});
 main.addEventListener('change',e=>{const t=e.target;
   if(t.id==='psel'){progEx=t.value;rProg();return}
+  if(t.id==='bgsound'){bgSound=t.checked;try{localStorage.setItem('gymlog.bgsound',bgSound?'1':'0')}catch(e){}if(!bgSound)stopBg();else unlockAudio();return}
   const w=curW();if(!w)return;
   if(t.dataset.f==='date'&&t.value){w.date=t.value;save(w);rTrain();return}
   const row=t.closest('.set');if(!row)return;const i=+t.closest('.ex').dataset.i,j=+row.dataset.s,x=w.ex[i].sets[j];

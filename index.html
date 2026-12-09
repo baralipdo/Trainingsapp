@@ -95,6 +95,7 @@ main{padding:20px 0 110px}
 .set .n{padding:0;min-height:44px;border:2px solid var(--line);background:var(--soft);font-weight:700}
 .set .n.on{background:var(--red);border-color:var(--red);color:#fff}
 .ex.ok{border-left-color:var(--blue);opacity:.85}
+.prev{margin:-3px 0 2px 44px;font-size:12px;line-height:1.2;color:var(--mut)}
 </style>
 <main class="wrap">
   <section id="v-train"></section>
@@ -191,7 +192,7 @@ function rTrain(){
   el.innerHTML=`<div class="sess"><div><h2 class="pt">${esc(w.plan||'Freies Training')}</h2><label>Datum<input type="date" data-f="date" value="${esc(w.date)}"></label></div>
     <div class="kpis"><div><b id="ks">${st.s}/${nd}</b><span>Sätze erledigt</span></div><div><b id="kv">${fN(st.v)}</b><span>kg Volumen</span></div></div></div>
   <p class="note" style="margin-top:0">Tippe auf die Satznummer, sobald der Satz erledigt ist. Werte vorher anpassen.</p>
-  ${w.ex.map((e,i)=>{const l=lastFor(e.name,w),inf=INFO[key(e.name)],sec=inf&&inf.unit==='s',all=e.sets.length&&e.sets.every(done);return`<article class="ex${all?' ok':''}" data-i="${i}">
+  ${w.ex.map((e,i)=>{const l=lastFor(e.name,w),inf=INFO[key(e.name)],sec=inf&&inf.unit==='s',all=e.sets.length&&e.sets.every(done),prev=l?l.e.sets.filter(done):[];return`<article class="ex${all?' ok':''}" data-i="${i}">
     <div class="exh"><h3>${esc(e.name)}</h3><button class="ghost" data-a="rmex">Entfernen</button></div>
     ${inf&&inf.reps?`<p class="tgt">Ziel: ${inf.sets} × ${esc(inf.reps)}${sec?' s':''}</p>`:''}${inf&&inf.note?`<p class="tgt">${esc(inf.note)}</p>`:''}
     <p class="last">${l?'Letztes Mal ('+esc(fShort(l.o.date))+'): '+esc(summary(l.e.sets,e.name)):'Zum ersten Mal dabei'}</p>
@@ -199,7 +200,7 @@ function rTrain(){
     ${e.sets.map((x,j)=>`<div class="set" data-s="${j}"><button class="n${done(x)?' on':''}" data-a="done" aria-pressed="${done(x)}" aria-label="Satz ${j+1} erledigt">${done(x)?'✓':j+1}</button>
       <input data-f="r" inputmode="numeric" aria-label="${sec?'Sekunden':'Wiederholungen'} Satz ${j+1}" value="${x.r??''}" placeholder="–">
       <input data-f="w" inputmode="decimal" aria-label="Gewicht Satz ${j+1} in kg" value="${x.w!=null?esc(fN(x.w)):''}" placeholder="–">
-      <button class="x" data-a="rmset" aria-label="Satz ${j+1} löschen">×</button></div>`).join('')}</div>
+      <button class="x" data-a="rmset" aria-label="Satz ${j+1} löschen">×</button></div>${(()=>{const q=prev[j];return q?`<p class="prev">Letztes Mal: ${q.r??'–'}${sec?' s':' Wdh.'}${q.w!=null?' · '+esc(fN(q.w))+' kg':''}</p>`:''})()}`).join('')}</div>
     <button class="add" data-a="addset">+ Satz</button></article>`}).join('')}
   <form class="addex" id="addex"><input id="exname" list="exlist" placeholder="Übung hinzufügen …" autocomplete="off" enterkeyhint="done"><button class="primary">Hinzufügen</button></form>
   <datalist id="exlist">${allNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
@@ -292,8 +293,12 @@ main.addEventListener('change',e=>{const t=e.target;
   const w=curW();if(!w)return;
   if(t.dataset.f==='date'&&t.value){w.date=t.value;save(w);rTrain();return}
   const row=t.closest('.set');if(!row)return;const i=+t.closest('.ex').dataset.i,j=+row.dataset.s,x=w.ex[i].sets[j];
-  const v=num(t.value);if(t.dataset.f==='r')x.r=v==null?null:Math.round(v);else x.w=v;
-  t.value=t.dataset.f==='w'&&v!=null?fN(v):(x.r??'');save(w);kpis()});
+  const f=t.dataset.f,v=num(t.value);x[f]=f==='r'?(v==null?null:Math.round(v)):v;x['m'+f]=1;
+  const show=y=>f==='w'?(y.w!=null?fN(y.w):''):(y.r??'');t.value=show(x);
+  /* Folgesätze übernehmen den neuen Wert – außer schon erledigte oder selbst geänderte */
+  const sets=w.ex[i].sets;for(let k=j+1;k<sets.length;k++){const y=sets[k];if(done(y)||y['m'+f])continue;y[f]=x[f];
+    const inp=row.parentNode.querySelector(`.set[data-s="${k}"] input[data-f="${f}"]`);if(inp)inp.value=show(y)}
+  save(w);kpis()});
 main.addEventListener('submit',e=>{if(e.target.id==='addex'){e.preventDefault();addEx($('#exname').value)}});
 main.addEventListener('focusin',e=>{if(e.target.matches('.set input'))e.target.select()});
 render();init();
